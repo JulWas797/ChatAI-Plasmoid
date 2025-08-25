@@ -11,8 +11,11 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.extras as PlasmaExtras
 import org.kde.plasma.plasmoid
 import org.kde.notification 1.0
+import org.kde.kirigami 2.19 as Kirigami
 
 Item {
+    id: webViewRoot
+
     function goBackToHomePage() {
         webview.url = plasmoid.configuration.url;
     }
@@ -112,6 +115,22 @@ Item {
 
     Layout.fillWidth: true
     Layout.fillHeight: true
+
+    property bool findBarVisible: false
+
+    onFindBarVisibleChanged: {
+        if (findBarVisible) {
+            findField.forceActiveFocus();
+            findField.selectAll();
+        } else {
+            webview.findText(""); // Clear any existing search
+        }
+    }
+
+    Shortcut {
+        sequence: StandardKey.Find
+        onActivated: findBarVisible = true
+    }
 
     PlasmaExtras.Menu {
         id: linkContextMenu
@@ -360,32 +379,61 @@ Item {
                 webview.runJavaScript("
                     document.addEventListener('keydown', function(event) {
                         if (event.key === 'Enter' && !event.shiftKey) {
-                            var duckDuckGoButton = document.querySelector('button[type=submit]');
-                            var chatGPTButton = document.querySelector('button[data-testid=\"send-button\"]');
-                            var googleGeminiButton = document.querySelector('button.send-button');
-                            var claudeButton = document.querySelector('button[aria-label=\"Send Message\"]');
-                            
-                            if (duckDuckGoButton) {
+                            var ae = document.activeElement;
+                            var isText = ae && (ae.tagName === 'TEXTAREA' || ae.isContentEditable || ae.getAttribute('role') === 'textbox' || (ae.tagName === 'INPUT' && (ae.type === 'text' || ae.type === 'search')));
+                            if (!isText) return;
+
+                            var container = (ae.closest('form,[role=\"form\"],[data-testid*=\"chat\"],[class*=\"chat\"],[id*=\"chat\"]')) || document;
+
+                            // Prefer chat-specific send buttons within the focused input's container
+                            var ddgSend = container.querySelector('button[aria-label*=\"Send\"],button[aria-label*=\"send\"],button[data-testid*=\"send\"],button[title*=\"Send\"],button[title*=\"send\"]');
+                            var chatGPTButton = container.querySelector('button[data-testid=\"send-button\"]');
+                            var googleGeminiButton = container.querySelector('button.send-button');
+                            var claudeButton = container.querySelector('button[aria-label=\"Send Message\"]');
+
+                            if (ddgSend) {
                                 event.preventDefault();
-                                duckDuckGoButton.click();
+                                event.stopPropagation();
+                                event.stopImmediatePropagation();
+                                ddgSend.click();
                                 waitForTextareaEnabledAndFocus();
+                                return;
                             }
 
                             if (chatGPTButton) {
                                 event.preventDefault();
+                                event.stopPropagation();
+                                event.stopImmediatePropagation();
                                 chatGPTButton.click();
                                 waitForTextareaEnabledAndFocus();
+                                return;
                             }
 
                             if (googleGeminiButton) {
                                 event.preventDefault();
+                                event.stopPropagation();
+                                event.stopImmediatePropagation();
                                 googleGeminiButton.click();
                                 waitForTextareaEnabledAndFocus();
+                                return;
                             }
 
                             if (claudeButton) {
                                 event.preventDefault();
+                                event.stopPropagation();
+                                event.stopImmediatePropagation();
                                 claudeButton.click();
+                                waitForTextareaEnabledAndFocus();
+                                return;
+                            }
+
+                            // Fallback: submit buttons within the same container only
+                            var fallbackSubmit = container.querySelector('button[type=\"submit\"],input[type=\"submit\"]');
+                            if (fallbackSubmit) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                event.stopImmediatePropagation();
+                                fallbackSubmit.click();
                                 waitForTextareaEnabledAndFocus();
                             }
                         }
@@ -792,6 +840,86 @@ Item {
 
         }
 
+    }
+
+    Rectangle {
+        id: findBar
+        visible: findBarVisible
+        height: visible ? findBarRow.height + Kirigami.Units.smallSpacing * 2 : 0
+        color: PlasmaCore.Theme.backgroundColor
+        z: 5
+
+        anchors {
+            top: parent.top
+            left: parent.left
+            right: parent.right
+        }
+
+        RowLayout {
+            id: findBarRow
+
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+                margins: Kirigami.Units.smallSpacing
+            }
+            
+            spacing: Kirigami.Units.smallSpacing
+
+            PlasmaComponents3.TextField {
+                id: findField
+                
+                Layout.fillWidth: true
+                
+                placeholderText: i18n("Find in page...")
+                onTextChanged: if (text) webview.findText(text)
+                onAccepted: webview.findText(text)
+                Keys.onEscapePressed: findBarVisible = false
+
+                Component.onCompleted: {
+                    if (findBarVisible) {
+                        forceActiveFocus()
+                    }
+                }
+            }
+
+            PlasmaComponents3.Button {
+                icon.name: "go-up"
+                display: PlasmaComponents3.AbstractButton.IconOnly
+                onClicked: webview.findText(findField.text, WebEngineView.FindBackward)
+                PlasmaComponents3.ToolTip.text: i18n("Find previous")
+                PlasmaComponents3.ToolTip.visible: hovered
+                enabled: findField.text !== ""
+            }
+
+            PlasmaComponents3.Button {
+                icon.name: "go-down"
+                display: PlasmaComponents3.AbstractButton.IconOnly
+                onClicked: webview.findText(findField.text)
+                PlasmaComponents3.ToolTip.text: i18n("Find next")
+                PlasmaComponents3.ToolTip.visible: hovered
+                enabled: findField.text !== ""
+            }
+
+            PlasmaComponents3.Button {
+                icon.name: "dialog-close"
+                display: PlasmaComponents3.AbstractButton.IconOnly
+                PlasmaComponents3.ToolTip.text: i18n("Close")
+                PlasmaComponents3.ToolTip.visible: hovered
+                onClicked: {
+                    findBarVisible = false
+                    webview.findText("")
+                }
+            }
+        }
+
+        Behavior on height {
+            NumberAnimation {
+                duration: Kirigami.Units.shortDuration
+                easing.type: Easing.InOutQuad
+            }
+        }
     }
 
 }
